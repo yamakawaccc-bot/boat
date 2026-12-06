@@ -4,7 +4,7 @@ history_fetch.py
 Boatrace Open API（結果データ）から、過去のレース結果を「日ごとのファイル」にためておくスクリプト。
 集めるだけ。分析や点数への反映はしない。既存のファイルとは別（technique_tags.py などには触らない）。
 
-データ元: https://boatraceopenapi.github.io/api/v1/YYYY/YYYYMMDD.json （2026-01-01以降）
+データ元: https://boatraceopenapi.github.io/api/v1/YYYY/YYYYMMDD.json （2025-01-01以降）
 
 1レースごとに保存する項目（短いキーで保存してファイルを小さくしている）:
   st     会場番号            r      レース番号          grade  開催グレード番号
@@ -15,12 +15,16 @@ Boatrace Open API（結果データ）から、過去のレース結果を「日
   rank   級別（艇番1〜6の順に "A1" など）
   tri    三連単の払戻 [組み合わせ, 払戻金額(100円あたり)]
   ref    返還があったか（true/false）
+  ex     展示タイム（艇番1〜6の順。取れないときは null）          ← 2026-12-06 追加
+  exst   展示ST＝スタート展示（艇番1〜6の順。マイナスはF）        ← 2026-12-06 追加
+  bst    本番ST（艇番1〜6の順。マイナスはF）                      ← 2026-12-06 追加
+  mno    モーター番号（艇番1〜6の順）                             ← 2026-12-06 追加
 
 保存先: history_data/races/YYYYMMDD.json （取得済みの日は再取得しない）
 
 使い方:
   python history_fetch.py --days 7      # 直近7日（まず試す用）
-  python history_fetch.py --days 365    # 2026-01-01まで遡って取得（取得済みの日は飛ばす）
+  python history_fetch.py --days 365    # 2025-01-01まで遡って取得（取得済みの日は飛ばす）
 """
 from __future__ import annotations
 
@@ -36,7 +40,7 @@ from pathlib import Path
 
 # ---- 設定 -----------------------------------------------------------------
 API_URL = "https://boatraceopenapi.github.io/api/v1/{year}/{ymd}.json"
-API_START = date(2026, 1, 1)          # APIの対応開始日
+API_START = date(2025, 1, 1)          # APIの対応開始日（v1は2025-01-01から）
 JST = timezone(timedelta(hours=9))
 REQUEST_INTERVAL = 1.0                 # リクエスト間隔（秒）。API側に負荷をかけない
 
@@ -90,6 +94,7 @@ def extract_races(day_json: dict) -> list[dict]:
                 continue
             res_racers = _by_entry(result.get("racers"))
             prog_racers = _by_entry(race.get("racers"))
+            prev_racers = _by_entry((race.get("preview") or {}).get("racers"))
 
             # 着順（1〜3着の艇番）
             placed = sorted(
@@ -118,6 +123,10 @@ def extract_races(day_json: dict) -> list[dict]:
                 "rank": [(prog_racers.get(i) or {}).get("rank_number_source") for i in range(1, 7)],
                 "tri": tri,
                 "ref": bool(result.get("refunds")),
+                "ex": [(prev_racers.get(i) or {}).get("exhibition_time") for i in range(1, 7)],
+                "exst": [(prev_racers.get(i) or {}).get("start_timing") for i in range(1, 7)],
+                "bst": [(res_racers.get(i) or {}).get("start_timing") for i in range(1, 7)],
+                "mno": [(prog_racers.get(i) or {}).get("motor_number") for i in range(1, 7)],
             })
     return races
 
@@ -178,7 +187,7 @@ def summarize() -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="過去のレース結果を日ごとにためる")
-    ap.add_argument("--days", type=int, default=7, help="遡る日数（2026-01-01より前には遡らない）")
+    ap.add_argument("--days", type=int, default=7, help="遡る日数（2025-01-01より前には遡らない）")
     args = ap.parse_args()
 
     end = today_jst() - timedelta(days=1)  # 当日は途中なので含めない
