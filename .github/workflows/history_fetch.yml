@@ -7,6 +7,11 @@ on:
         description: "遡る日数（最初は7、問題なければ365）"
         required: true
         default: "7"
+      refetch2026:
+        description: "2026年分の保存済みを消してから取り直す（新項目追加のため）"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -19,6 +24,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Delete saved 2026 data (only when refetch is on)
+        if: ${{ inputs.refetch2026 == true }}
+        run: rm -f history_data/races/2026*.json
       - run: python history_fetch.py --days ${{ github.event.inputs.days }}
       - name: Commit saved data
         run: |
