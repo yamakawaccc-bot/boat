@@ -29,6 +29,14 @@
 その分、1号艇頭でない組み合わせを点数の低い順に外す。
 判定・荒れ度・表示点数（n）は変わらない。HEAD1_MIN = 0 にすると従来どおり。
 
+【2026-12-07 の変更】3着だけコース補正の重みを弱める（ORDER_WEIGHTS_3RD）
+過去データの検証で、3着は「内側に寄せすぎ」が外し方の主因と分かった。
+3着の並び順だけ、コース（艇番）補正の重みを 4.0 → 2.0 に弱めた専用スコアを使う。
+判定・1着・2着の計算は従来どおり。
+検証：365日分（再現版）で的中率 33.0% → 33.1%、「3着だけ外し」14.3% → 11.3%。
+2025年2月分（実入力）で的中率 32.8% → 33.6%、「3着だけ外し」816件 → 726件。
+2期間で同じ向きに出たため採用。
+
 【2026-11-26 の追加】風補正（wind_shift）※参考用・記録には使わない
 pick(boats, wind_shift=◯) と渡すと、1号艇の点数（判定用・並び順用の両方）に
 その値を足し引きした「風考慮版」の候補が出る。プラスなら1号艇に有利、マイナスなら不利。
@@ -75,6 +83,11 @@ WEIGHTS = {"cls": 1.0, "local": 1.0, "ex_time": 1.5, "ex_st": 1.0, "motor": 1.0}
 # course は内側の艇ほど高い（1号艇が最大、6号艇が0）。0にすると従来の並び順に戻る
 ORDER_WEIGHTS = {"cls": 1.0, "local": 1.0, "ex_time": 1.5, "ex_st": 1.0, "motor": 1.0,
                  "course": 4.0}
+
+# 2026-12-07：3着専用の並び順の重み。コース補正だけ 4.0 → 2.0 に弱める
+# （3着は内側に寄せすぎると外れる傾向が検証で出たため。他の項目は並び順用と同じ）
+ORDER_WEIGHTS_3RD = {"cls": 1.0, "local": 1.0, "ex_time": 1.5, "ex_st": 1.0, "motor": 1.0,
+                     "course": 2.0}
 
 # 着順ごとの重み（1着・2着・3着）
 POS_WEIGHT = (1.0, 0.7, 0.4)
@@ -220,6 +233,7 @@ def pick(boats, n_override=None, wind_shift=0.0):
     """
     judge = score_boats(boats)                 # 判定用（従来どおり）
     sc = score_boats(boats, ORDER_WEIGHTS)     # 並び順用（艇番の補正つき）
+    sc3 = score_boats(boats, ORDER_WEIGHTS_3RD)  # 3着専用（コース補正を弱めたもの）
     if 1 not in judge:
         raise ValueError("1号艇のデータがありません")
 
@@ -228,6 +242,7 @@ def pick(boats, n_override=None, wind_shift=0.0):
     if shift:
         judge = {**judge, 1: round(judge[1] + shift, 1)}
         sc = {**sc, 1: round(sc[1] + shift, 1)}
+        sc3 = {**sc3, 1: round(sc3[1] + shift, 1)}
 
     gap = judge[1] - max(v for k, v in judge.items() if k != 1)
     for min_gap, n, label in TIERS:
@@ -245,7 +260,7 @@ def pick(boats, n_override=None, wind_shift=0.0):
                 continue
         elif a != 1:
             continue
-        s = POS_WEIGHT[0] * sc[a] + POS_WEIGHT[1] * sc[b] + POS_WEIGHT[2] * sc[c]
+        s = POS_WEIGHT[0] * sc[a] + POS_WEIGHT[1] * sc[b] + POS_WEIGHT[2] * sc3[c]
         combos.append((f"{a}-{b}-{c}", round(s, 1)))
     combos.sort(key=lambda x: -x[1])
 
